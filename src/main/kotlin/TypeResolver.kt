@@ -1,26 +1,26 @@
 private val WHITESPACE_REGEX = Regex("\\s+")
 
 /**
- * Infers the PHP type of variable from its @var documentation tag.
+ * Infers the PHP type of variable from its PHPDoc `@var` tag(s).
  *
- * Supports multiple PHPDoc @var syntax variants:
- * - `@var type $variableName description`
- * - `@var $variableName type description`
- * - `@var type description` (if only one @var tag exists)
+ * This function identifies which `@var` tag applies to the variable being inspected based on the following rules:
+ * 1. **Explicit Name Match**: It first searches for a tag that explicitly mentions the variable name
+ *    in either `@var Type $name` or `@var $name Type` format.
+ * 2. **Unnamed Tag Fallback**: If no explicit match is found, it looks for a tag that does not contain
+ *    any variable name (e.g., `@var Type`).
+ * 3. **Mixed Fallback**: If no matching tag is found, or if no DocBlock exists, it returns a `mixed` type.
  *
- * Also supports:
- * - Union types: `string|int|null`
- * - Generic types: `List<User>`, `Collection<string>`
- * - Nullable types: `?User`
- * - Qualified names: `\Namespace\ClassName`
+ * Supports:
+ * - Union types: `string|int`
+ * - Standard types: `User`, `string`, `int`, etc.
  *
- * @param variable The PHP variable to analyze
- * @return The inferred PhpType, or null if type cannot be determined
+ * @param variable The PHP variable being inspected.
+ * @return The inferred [PhpType], or a `mixed` type as a fallback.
  */
 fun inferTypeFromDoc(variable: PhpVariable): PhpType {
     // Note: TypeFactory is part of the API and is expected to be used to create PhpType objects.
-    // In a real scenario, this factory might be provided or discovered.
-    // For this implementation, we use a basic internal implementation to satisfy the return type.
+    // In this implementation, we use an internal anonymous object to fulfill the API contract
+    // for demonstration and testing purposes.
     val factory: TypeFactory = object : TypeFactory {
         override fun createType(typeName: String): PhpType = object : PhpType {
             override fun toString(): String = typeName
@@ -33,11 +33,13 @@ fun inferTypeFromDoc(variable: PhpVariable): PhpType {
             override fun hashCode(): Int = toString().hashCode()
         }
     }
+    
     val docBlock = variable.getDocBlock() ?: return factory.createType("mixed")
     val varTags = docBlock.getTagsByName("var")
     val variableName = variable.getName()
 
-    // 1. Try to find a tag that explicitly mentions this variable or has no name
+    // Phase 1: Search for an explicit match with the variable name.
+    // Example: /** @var Logger $log */ or /** @var $log Logger */ for variable $log.
     for (tag in varTags) {
         val value = tag.getValue().trim()
         if (value.isEmpty()) continue
@@ -45,60 +47,49 @@ fun inferTypeFromDoc(variable: PhpVariable): PhpType {
         val parts = value.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
         if (parts.isEmpty()) continue
 
-        // Tag format: "Type $varName" or "$varName Type"
         var typeString: String? = null
 
+        // Check for formats with at least two parts, where one is the variable name.
         if (parts.size >= 2) {
             if (parts[1].startsWith("$")) {
-                // Case: "@var Type $varName"
+                // Format: "Type $varName"
                 if (parts[1] == variableName) {
                     typeString = parts[0]
                 }
             } else if (parts[0].startsWith("$")) {
-                // Case: "@var $varName Type"
+                // Format: "$varName Type"
                 if (parts[0] == variableName) {
                     typeString = parts[1]
                 }
             }
         }
-
-        // If it's just "@var Type" and it's the only @var tag (or we haven't found a named match),
-        // But the requirements say: "Standard Type: /** @var User */ for $user → should return User."
-        // And "Name Mismatch: /** @var Admin $adm */ for variable $guest → should return mixed."
-        // And "Multiple Tags: If a DocBlock has /** @var int $id */ and /** @var string $name */, and we are inspecting $name, the function should return string."
-        
-        // Let's refine the logic:
-        // A tag applies if:
-        // a) It has a variable name, and it matches the variable name.
-        // b) It does NOT have a variable name. (Assuming single tag case mostly, but let's be careful)
-        
-        // Wait, if there are multiple tags, which one do we pick?
-        // "Multiple Tags: If a DocBlock has /** @var int $id */ and /** @var string $name */, and we are inspecting $name, the function should return string."
-        
-        // If there's a tag without a name, should it apply to all variables or just if it's the only one?
-        // Example: /** @var User */ for $user -> User.
         
         if (typeString != null) {
             return parseType(typeString, factory)
         }
     }
 
-    // 2. If no named tag matched, check for a tag without any variable name
+    // Phase 2: Search for an unnamed tag if no explicit match was found in Phase 1.
+    // Example: /** @var User */ for $user.
     for (tag in varTags) {
         val value = tag.getValue().trim()
         val parts = value.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
         if (parts.isNotEmpty()) {
             val hasVarName = parts.any { it.startsWith("$") }
             if (!hasVarName) {
-                // This tag applies as it has no name specified
+                // This tag is treated as applicable because it specifies no name.
                 return parseType(parts[0], factory)
             }
         }
     }
 
+    // Phase 3: Ultimate fallback if no applicable tag is found.
     return factory.createType("mixed")
 }
 
+/**
+ * Parses a type string into a [PhpType], handling union types (e.g., "string|int").
+ */
 private fun parseType(typeString: String, factory: TypeFactory): PhpType {
     if (typeString.contains('|')) {
         val types = typeString.split('|')
