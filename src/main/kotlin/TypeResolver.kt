@@ -1,7 +1,7 @@
 private val WHITESPACE_REGEX = Regex("\\s+")
 
 /**
- * Infers the PHP type of a variable from its @var documentation tag.
+ * Infers the PHP type of variable from its @var documentation tag.
  *
  * Supports multiple PHPDoc @var syntax variants:
  * - `@var type $variableName description`
@@ -15,7 +15,6 @@ private val WHITESPACE_REGEX = Regex("\\s+")
  * - Qualified names: `\Namespace\ClassName`
  *
  * @param variable The PHP variable to analyze
- * @param factory Factory for creating type objects
  * @return The inferred PhpType, or null if type cannot be determined
  */
 fun inferTypeFromDoc(variable: PhpVariable): PhpType {
@@ -63,14 +62,14 @@ fun inferTypeFromDoc(variable: PhpVariable): PhpType {
             }
         }
 
-        // If it's just "@var Type" and it's the only @var tag (or we haven't found a named match)
+        // If it's just "@var Type" and it's the only @var tag (or we haven't found a named match),
         // But the requirements say: "Standard Type: /** @var User */ for $user → should return User."
         // And "Name Mismatch: /** @var Admin $adm */ for variable $guest → should return mixed."
         // And "Multiple Tags: If a DocBlock has /** @var int $id */ and /** @var string $name */, and we are inspecting $name, the function should return string."
         
         // Let's refine the logic:
         // A tag applies if:
-        // a) It has a variable name and it matches the variable name.
+        // a) It has a variable name, and it matches the variable name.
         // b) It does NOT have a variable name. (Assuming single tag case mostly, but let's be careful)
         
         // Wait, if there are multiple tags, which one do we pick?
